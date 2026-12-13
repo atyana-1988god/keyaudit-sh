@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -u
+
+usage() {
+  cat <<'EOF'
+keyaudit - flag secret-like exported variables in shell profiles
+
+usage: keyaudit [options] [file ...]
+EOF
+}
+
+main() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -h|--help) usage; return 0 ;;
+      *) printf 'keyaudit: unknown option %s\n' "$1" >&2; return 2 ;;
+    esac
+  done
+  usage
+}
+
+main "$@"
