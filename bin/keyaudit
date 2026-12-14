@@ -6,17 +6,74 @@ usage() {
 keyaudit - flag secret-like exported variables in shell profiles
 
 usage: keyaudit [options] [file ...]
+
+  -c, --config PATH   pattern file (default: config/patterns.json)
+  -j, --json          emit JSON instead of text
+  -s, --strict        exit 1 when any high severity hit is found
+  -q, --quiet         suppress the summary line
+  -h, --help          show this help
+
+exit codes: 0 clean, 1 strict hit, 2 usage or input error
 EOF
 }
 
+die() {
+  printf 'keyaudit: %s\n' "$1" >&2
+  exit 2
+}
+
 main() {
+  local here config json=0 strict=0 quiet=0
+  local files=()
+  local f
+
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      -c|--config)
+        [ "$#" -ge 2 ] || die "missing value for $1"
+        config=$2
+        shift 2
+        ;;
+      -j|--json) json=1; shift ;;
+      -s|--strict) strict=1; shift ;;
+      -q|--quiet) quiet=1; shift ;;
       -h|--help) usage; return 0 ;;
-      *) printf 'keyaudit: unknown option %s\n' "$1" >&2; return 2 ;;
+      --) shift; while [ "$#" -gt 0 ]; do files+=("$1"); shift; done ;;
+      -*) die "unknown option $1" ;;
+      *) files+=("$1"); shift ;;
     esac
   done
-  usage
+
+  here=$(cd -- "$(dirname -- "$0")" && pwd)
+  # shellcheck source=../lib/json.sh
+  . "$here/../lib/json.sh"
+  # shellcheck source=../lib/audit.sh
+  . "$here/../lib/audit.sh"
+  # shellcheck source=../lib/report.sh
+  . "$here/../lib/report.sh"
+
+  [ -n "$config" ] || config="$here/../config/patterns.json"
+  [ -r "$config" ] || die "cannot read $config"
+  audit_load_patterns "$config" || die "no high patterns in $config"
+
+  if [ "${#files[@]}" -eq 0 ]; then
+    for f in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
+      [ -r "$f" ] && files+=("$f")
+    done
+  fi
+
+  [ "${#files[@]}" -gt 0 ] || die "no readable profile files"
+
+  for f in "${files[@]}"; do
+    if [ ! -r "$f" ]; then
+      printf 'keyaudit: skipping unreadable %s\n' "$f" >&2
+      continue
+    fi
+    audit_scan_file "$f"
+  done
+
+  report_emit "$json" "$quiet"
+  report_status "$strict"
 }
 
 main "$@"
